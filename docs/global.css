@@ -365,3 +365,5 @@ button:disabled{cursor:default}
 #inside .ownership-map .independent{border-color:#89b5a1;color:#b7e9ce}
 #inside .farm-choices.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:540px){#inside .farm-choices.two button{font-size:14px}}
+
+.links .historical-case-link{border:1px solid #c59b58;border-radius:6px;padding:8px 13px;color:#ffdc89;background:#233946}

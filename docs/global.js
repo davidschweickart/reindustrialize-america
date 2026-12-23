@@ -79,7 +79,7 @@ function lobby(){
  '<span class="key">'+sprite(['gear','works','cars'][i])+facts[i]+'</span><span class="summarytext">'+text[i]+'</span>'+
  '<span class="cardstat"><span class="longM">Manufacturing value added · 2024</span><span class="shortM">2024 MVA</span><b>$'+num(r.mva/1000,2)+'T</b></span>'+
  '<span class="action primary">'+(game?(game.q===game.end?'Results':'Resume'):'Play')+' '+icon('play')+'</span></span>','country',(game?'Resume ':'Play as ')+r.name);
- }).join('')+'</div><div class="links">'+btn('data',sprite('chart')+'Data &amp; assumptions','textbtn')+'<a href="riverbend.html">'+icon('works')+'Riverbend campaign</a></div></div>'+skyline()+'</div>';
+ }).join('')+'</div><div class="links">'+btn('data',sprite('chart')+'Data &amp; assumptions','textbtn')+'<a href="riverbend.html">'+icon('works')+'Riverbend campaign</a><a class="historical-case-link" href="danfoss-case.html">'+icon('gear')+'Danfoss–Eaton case study</a></div></div>'+skyline()+'</div>';
 }
 function enter(i,reset=false){
  pause();close();id=i;s=(!reset&&read(i))||G.scenario(i,Math.floor(Math.random()*4294967296));

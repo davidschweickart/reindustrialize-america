@@ -12,7 +12,11 @@ python -m http.server 8000 --directory docs
 
 Visit http://localhost:8000. No server-side code, login, external API keys, or dependencies are required. Each campaign's progress is stored locally in the player's browser.
 
-## Release 6: the global hydraulic motor exchange
+## Release 7: Danfoss–Eaton historical case lab
+
+[Play the historical case](https://davidschweickart.github.io/reindustrialize-america/danfoss-case.html). It separates the documented 2021 transaction and consent judgment from three interactive counterfactual policy scenarios: blocking the acquisition, allowing it without a remedy, and a divestiture with hypothetical implementation. The two-component supply chain models orbital motors and hydraulic steering units, qualification, inventory, repair priority and sector-level downtime. It uses only public primary-source history. Game results are not estimates of actual company conduct, downstream losses or damages.
+
+## World Industry features
 
 - Three AI-competing national economies and 40-quarter campaigns.
 - Riverbend, the original 12-quarter factory campaign.
@@ -25,7 +29,7 @@ The game distinguishes real historical manufacturing benchmarks from explicitly 
 
 ## Verification
 
-Run the six Node.js tests; no package installation is necessary.
+Run the seven Node.js tests; no package installation is necessary.
 
 ```sh
 node tests/competition.js
@@ -34,6 +38,7 @@ node tests/farm.js
 node tests/food.js
 node tests/corporate.js
 node tests/motor-market.js
+node tests/danfoss-case.js
 ```
 
 The current release was tested on desktop and a phone-sized browser viewport. The public build contains no personal game saves, account details, deployment credentials or proprietary business information.

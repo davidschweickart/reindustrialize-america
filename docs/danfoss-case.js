@@ -1,0 +1,64 @@
+(function(){
+'use strict';
+const G=HydraulicCase,root=document.getElementById('casegame'),sum=a=>a.reduce((x,y)=>x+y,0);
+const num=x=>Number(x).toLocaleString('en-US',{maximumFractionDigits:0}),dec=x=>Number(x).toFixed(2),money=x=>(x<0?'−':'')+'$'+dec(Math.abs(x))+'M';
+let state=null,view='lobby',reset=false,saveOK=true;
+const key=k=>'rai.case.danfoss.1.'+k;
+const time=q=>{let n=q+2;return 'Q'+(n%4+1)+' '+(2021+Math.floor(n/4));};
+function saved(k){try{const s=JSON.parse(localStorage.getItem(key(k)));if(s?.version===1&&s.path===k&&Number.isInteger(s.q)&&s.q>=0&&s.q<=12&&s.history?.length===s.q&&s.stock?.length===2&&s.repair?.length===3&&s.totals?.missedBy?.length===3){G.forecast(s);return s}}catch{}return null}
+function save(){try{localStorage.setItem(key(state.path),JSON.stringify(state));saveOK=true}catch{saveOK=false}}
+const button=(a,t,cl='')=>'<button type="button" data-act="'+a+'" class="'+cl+'">'+t+'</button>';
+const metric=(k,v,cl='')=>'<div class="metric"><span>'+k+'</span><b class="'+cl+'">'+v+'</b></div>';
+const stat=(k,v,cl='')=>'<div class="stat"><span>'+k+'</span><strong class="'+cl+'">'+v+'</strong></div>';
+const table=(cols,rows)=>'<div class="tablewrap"><table><thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+function lobby(){
+ view='lobby';state=null;reset=false;
+ root.innerHTML='<div class="choices">'+G.policies.map((p,i)=>{const s=saved(i);return '<article class="card"><span class="tag">'+p.tag+'</span><h3>'+p.name+'</h3><p>'+p.description+'</p>'+button('choose-'+i,s?(s.q>=s.end?'Review completed run':'Resume '+time(s.q)):'Start this path','primary')+'</article>';}).join('')+'</div><div class="toolbar">'+button('compare','Compare all three paths')+'</div>';
+}
+function enter(k){state=saved(k)||G.fresh(k);view='game';reset=false;save();draw()}
+function draw(){
+ if(!state)return lobby();view='game';const s=state,p=G.policies[s.path],end=s.q>=s.end,r=end&&s.last?s.last:G.forecast(s);
+ const stats='<div class="stats">'+stat('Network cash',money(s.cash),s.cash>=0?'good':'bad')+stat('Delivered to date',num(s.totals.shipped))+stat('Missed deliveries',num(s.totals.missed),s.totals.missed?'bad':'')+stat('Machine-quarters down',num(s.totals.downtime),s.totals.downtime?'bad':'')+'</div>';
+ let h='<div class="tag">'+p.tag+'</div><h3>'+p.name+' · '+(end?'Completed':time(s.q)+' · Quarter '+(s.q+1)+'/12')+'</h3>'+stats+
+ '<div class="event"><strong>'+(end?'Final results':r.event.title)+'</strong>'+(end?'The illustrative 12-quarter run is complete.':r.event.detail)+'</div>'+
+ (end?'':'<h3>Next quarter operating forecast</h3>')+'<div class="grid">'+G.products.map((name,k)=>'<article class="card"><h3>'+name+'</h3>'+metric('Opening inventory',num(end?r.available[k]-sum(r.receipts[k]):s.stock[k]))+metric('Supplier capacity',num(sum(r.capacities[k])))+metric('Incumbent A / B / others / new',r.capacities[k].map(num).join(' / '))+metric('Receipts',num(sum(r.receipts[k])))+metric('Unit price (simulated)','$'+num(r.unit[k]))+metric('Closing inventory',num(r.inventory[k]))+'</article>').join('')+'</div>'+
+ '<h3>Downstream network · '+(end?'last quarter':'forecast')+'</h3>'+table(['Sector','Delivered / orders','Repairs done','Machines down'],G.sectors.map((x,i)=>[x.name,num(r.shipped[i])+' / '+num(r.orders[i]),num(sum(r.fixed[i])),num(sum(r.backlog[i]))]))+
+ metric('New machines missed',num(sum(r.missed)),sum(r.missed)?'bad':'good')+metric('Parts purchasing',money(r.partsSpend))+metric('Service disruption cost proxy',money(r.runningLoss))+metric('Operating cash change',money(r.operations),r.operations<0?'bad':'good');
+ if(!end){
+  const q=G.quote(s,'qualify'),t=G.quote(s,'support');
+  h+='<h3>Make this quarter’s decisions</h3><div class="grid"><article class="card"><h3>Inventory target</h3><p>Higher reserve stock buys resilience at a cash and carrying-cost penalty.</p>'+button('reserve-0','Lean · 0.24 quarter',s.reserve===0?'selected':'')+button('reserve-1','Buffer · 0.70 quarter',s.reserve===1?'selected':'')+'</article>'+
+  '<article class="card"><h3>Allocate critical parts</h3><p>Production needs every part in its assumed bill of materials. Repairs need a single component.</p>'+['balanced','repair','build'].map((k,i)=>button('priority-'+k,['Balanced demand','Service first','New equipment first'][i],s.priority===k?'selected':'')).join('')+'</article>'+
+  '<article class="card"><h3>Qualify independent capacity</h3><p>Cost '+money(q.cost)+'. New capacity starts three quarters after commitment.</p>'+(s.qualifyDue!==null?'<p class="small">'+(s.q>=s.qualifyDue?'Qualified alternate active':'Active '+time(s.qualifyDue))+'</p>':q.reason?'<p class="small">'+q.reason+'</p>':button('invest-qualify','Commit '+money(q.cost),'primary'))+'</article>'+
+  '<article class="card"><h3>Transition support</h3><p>Remedy path only. An illustrative '+money(t.cost)+' buyer-network program improves the modeled independent line ramp.</p>'+(s.supported?'<p class="good">Support committed</p>':t.reason?'<p class="small">'+t.reason+'</p>':button('invest-support','Fund transition '+money(t.cost),'primary'))+'</article></div>';
+ }
+ h+='<h3>Cumulative impact in this scenario</h3>'+table(['Sector','Missed deliveries','Machine-quarters down'],G.sectors.map((x,i)=>[x.name,num(s.totals.missedBy[i]),num(s.totals.downBy[i])]))+
+ metric('Repairs completed',num(s.totals.repaired))+metric('Total parts spending',money(s.totals.partsSpend))+metric('Qualification/transition investment',money(s.investment))+metric('Net network cash gain',money(s.cash-12))+
+ (s.q?'<p class="small">Last recorded quarter: '+time(s.last.q)+'. The simulation does not estimate actual marketwide damages.</p>':'')+
+ '<div class="toolbar">'+button('compare','Compare all paths')+button('lobby','Choose different scenario')+button('reset','Restart only this path')+'</div>'+
+ (reset?'<p class="notice">Replace only this illustrative run? Other historical paths and the main game are unchanged.</p><div class="toolbar">'+button('confirmreset','Confirm restart')+button('cancelreset','Keep run','primary')+'</div>':'')+
+ '<div class="sticky"><span>'+(saveOK?'Saved in this browser':'Local save unavailable')+'</span>'+(end?button('compare','See comparison','primary'):button('next','Advance quarter','primary'))+'</div>';
+ root.innerHTML=h;
+}
+function comparison(){
+ view='compare';const rows=G.policies.map((p,i)=>{const quiet=G.compare(i,true),stress=G.compare(i,false);return '<article class="card"><span class="tag">'+p.tag+'</span><h3>'+p.name+'</h3>'+metric('Quiet net cash gain',money(quiet.cash))+metric('Stress net cash gain',money(stress.cash))+metric('Machines delivered',num(stress.shipped))+metric('Missed new deliveries',num(stress.missed))+metric('Machine-quarters down',num(stress.downtime))+metric('Avg. orbital motor price','$'+num(stress.avgUnit[0]))+metric('Avg. steering unit price','$'+num(stress.avgUnit[1]))+'</article>'});
+ root.innerHTML='<h3>Same stress, three policy paths</h3><p>All paths start with the same opening stock and cash, balanced allocation, lean reserves and no additional qualification or support. The quiet run disables disruptions. These are synthetic scenario outputs, not actual Danfoss, Eaton, Interpump or White Drive prices, conduct or losses.</p><div class="choices comparison">'+rows.join('')+'</div><p class="small">A remedy can have transfer costs while preserving independent capacity. A merger can lower costs in quiet conditions yet concentrate failure risk. Actual outcomes depend on the precise assumptions and player decisions; no scenario establishes past or future misconduct.</p><div class="toolbar">'+button(state?'game':'lobby',state?'Resume your scenario':'Choose a scenario','primary')+'</div>';
+}
+root.addEventListener('click',e=>{
+ const b=e.target.closest('button[data-act]');if(!b)return;
+ const [act,arg]=b.dataset.act.split('-');
+ switch(act){
+  case 'choose':enter(Number(arg));document.getElementById('play').scrollIntoView({block:'start'});break;
+  case 'compare':comparison();document.getElementById('play').scrollIntoView({block:'start'});break;
+  case 'lobby':lobby();document.getElementById('play').scrollIntoView({block:'start'});break;
+  case 'game':draw();break;
+  case 'next':if(state&&G.advance(state)){save();draw();document.getElementById('play').scrollIntoView({block:'start'})}break;
+  case 'reserve':if(G.set(state,'reserve',Number(arg))){save();draw()}break;
+  case 'priority':if(G.set(state,'priority',arg)){save();draw()}break;
+  case 'invest':if(G.invest(state,arg)){save();draw()}break;
+  case 'reset':reset=true;draw();break;
+  case 'cancelreset':reset=false;draw();break;
+  case 'confirmreset':state=G.fresh(state.path);reset=false;save();draw();break;
+ }
+});
+lobby();
+})();
