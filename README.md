@@ -12,13 +12,15 @@ python -m http.server 8000 --directory docs
 
 Visit http://localhost:8000. No server-side code, login, external API keys, or dependencies are required. Each campaign's progress is stored locally in the player's browser.
 
-## Release 9: Catch-up versus missed work
+## Release 10: Food supply and infrastructure access
 
 [Play the historical case](https://davidschweickart.github.io/reindustrialize-america/danfoss-case.html). It separates the documented 2021 transaction and consent judgment from three interactive counterfactual policy scenarios: blocking the acquisition, allowing it without a remedy, and a divestiture with hypothetical implementation. The two-component supply chain models orbital motors and hydraulic steering units, qualification, inventory, repair priority and sector-level downtime. It uses only public primary-source history. Game results are not estimates of actual company conduct, downstream losses or damages.
 
 Release 8 adds OEM deferred deliveries and contribution, dealer repair backlog, farmers’ seasonal fieldwork, contractor crew-days and service jobs, plus interactive cost pass-through and finite rental sponsorship. USDA and FHWA references explain the operational mechanisms; every outcome is explicitly illustrative. Existing saves remain compatible.
 
 Release 9 adds persistent, sampled planting and infrastructure tasks: deadlines, recovery days, usable schedule buffers, and actual modeled milestone slippage rather than treating all exposure as irreversible. The same finite rental pool applies. Results are hypothetical, not measured historical outcomes.
+
+Release 10 connects uniquely settled planting and construction tasks to later fictional food-unit and infrastructure-access shortfalls, with finite reserves and temporary routes to offset them without changing the underlying task outcome. No actual national or company losses are estimated.
 
 ## World Industry features
 

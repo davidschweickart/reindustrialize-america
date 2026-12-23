@@ -8,3 +8,5 @@
 @media(max-width:760px){.grid{grid-template-columns:1fr}.impact .grid.three{grid-template-columns:1fr}.chain{gap:4px}.chain span{padding:5px 7px}}
 
 .recovery .card h4{font-size:15px;color:var(--accent);margin:12px 0 4px}.recovery .stats{margin:14px 0}.recovery .card{min-width:0}.recovery .stat strong{font-size:clamp(18px,2.4vw,25px)}
+
+.consequences .toolbar{margin:12px 0}.consequences .card{min-width:0}.consequences .stat strong{font-size:clamp(18px,2.4vw,25px)}

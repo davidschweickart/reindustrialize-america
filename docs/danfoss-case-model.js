@@ -27,7 +27,7 @@ function newImpact(q){return {start:q,pass:'share',rental:'none',totals:stakehol
 // stakeholder exposure ledger. They do not create a second economic loss.
 const recoveryRules={sampleExposureShare:.10,farmDays:150,acresPerDay:35,farmSpare:60,criticalDays:80,parallelDays:40,criticalBuffer:5,parallelFloat:30,constructionSpare:30};
 function newRecovery(q){return {version:1,start:q,tasks:[],last:null}}
-function upgrade(s){if(!s.impact)s.impact=newImpact(s.q);if(!s.recovery)s.recovery=newRecovery(s.q);return s}
+function upgrade(s){if(!s.impact)s.impact=newImpact(s.q);if(!s.recovery)s.recovery=newRecovery(s.q);if(!s.consequences)s.consequences=newConsequences(s.q);return s}
 function milestoneSlip(lost,recovered,buffer){return Math.max(0,lost-recovered-buffer)}
 function recoverySummary(rec){
  const f=rec.tasks.filter(x=>x.kind==='farm'),c=rec.tasks.filter(x=>x.kind==='construction');
@@ -94,6 +94,42 @@ function recoveryForecast(s,d){
  }
  rec.last=activity;return rec;
 }
+// End-customer sample: translate each uniquely settled task into one later
+// harvest or opening-service window. Units are fictional service/supply tokens,
+// not additional monetary losses, US crop output, or actual project delays.
+const consequenceRules={foodUnitsPerBlock:100,lateYieldFactor:.85,serviceWindow:60,foodReserve:35,detourDays:40};
+function newConsequences(q){return {version:1,start:q,response:'hold',foodStock:consequenceRules.foodReserve,detourStock:consequenceRules.detourDays,events:[],last:null}}
+function consequenceSummary(c){
+ const food=c.events.filter(x=>x.kind==='food'),access=c.events.filter(x=>x.kind==='access'),total=(a,k)=>a.reduce((n,x)=>n+x[k],0);
+ return {harvests:food.length,foodDemand:total(food,'planned'),foodProduced:total(food,'produced'),foodReserveUsed:total(food,'bufferUsed'),foodUnserved:total(food,'unserved'),foodStock:c.foodStock,
+  windows:access.length,plannedAccess:total(access,'planned'),openAccess:total(access,'produced'),detourUsed:total(access,'bufferUsed'),accessUnserved:total(access,'unserved'),detourStock:c.detourStock};
+}
+function consequenceForecast(s,recovery){
+ const prior=s.consequences||newConsequences(s.q),c=JSON.parse(JSON.stringify(prior)),q=s.q,r=consequenceRules;
+ if(c.last&&c.last.q===q)return c;
+ const foodResponse=c.response==='food'||c.response==='both',accessResponse=c.response==='access'||c.response==='both';
+ // Legacy saves begin with new closures from their adoption quarter. No
+ // invented past harvests, hypothetical historic reserve use, or replays.
+ const eligible=recovery.tasks.filter(t=>t.closed&&t.due>=c.start).sort((a,b)=>a.due-b.due||a.id.localeCompare(b.id));
+ const already=new Set(c.events.map(x=>x.id));const events=[];
+ for(const t of eligible){
+   if(t.due+1>q||already.has(t.id))continue;
+   let event;
+   if(t.kind==='farm'){
+      const planned=r.foodUnitsPerBlock,produced=clamp(Math.floor(planned*(t.onTime+r.lateYieldFactor*t.recovered)/Math.max(1,t.planned)),0,planned);
+      const bufferUsed=foodResponse?Math.min(c.foodStock,planned-produced):0;
+      c.foodStock-=bufferUsed;
+      event={id:t.id,name:t.name,kind:'food',q,planned,produced,bufferUsed,served:produced+bufferUsed,unserved:planned-produced-bufferUsed};
+   }else if(t.kind==='construction'){
+      const planned=r.serviceWindow,produced=clamp(planned-t.slip,0,planned);
+      const bufferUsed=accessResponse?Math.min(c.detourStock,planned-produced):0;
+      c.detourStock-=bufferUsed;
+      event={id:t.id,name:t.name,kind:'access',q,planned,produced,bufferUsed,served:produced+bufferUsed,unserved:planned-produced-bufferUsed,slip:t.slip};
+   }else continue;
+   already.add(t.id);events.push(event);c.events.push(event);
+ }
+ c.last={q,events,pending:eligible.filter(t=>!already.has(t.id)).length};return c;
+}
 const products=['Orbital motors','Steering units'],sum=a=>a.reduce((x,y)=>x+y,0),clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
 const sourceLabels=['Incumbent group A · modeled','Independent group B · modeled','Other qualified suppliers · pooled'];
 const events=[
@@ -113,7 +149,7 @@ const events=[
 function fresh(path){
  if(!policies[path])throw Error('Invalid path');
  return {version:1,path,q:0,end:12,cash:12,stock:[180,135],repair:sectors.map(()=>[0,0]),reserve:0,priority:'balanced',qualifyDue:null,supported:false,investment:0,
-   totals:{shipped:0,missed:0,repaired:0,downtime:0,partsSpend:0,operations:0,received:[0,0],spentBy:[0,0],missedBy:[0,0,0],downBy:[0,0,0]},history:[],last:null,impact:newImpact(0),recovery:newRecovery(0)};
+   totals:{shipped:0,missed:0,repaired:0,downtime:0,partsSpend:0,operations:0,received:[0,0],spentBy:[0,0],missedBy:[0,0,0],downBy:[0,0,0]},history:[],last:null,impact:newImpact(0),recovery:newRecovery(0),consequences:newConsequences(0)};
 }
 function quote(s,k){
  const cost=k==='qualify'?3.0:k==='support'?1.8:0;
@@ -134,6 +170,7 @@ function invest(s,k){
 function set(s,k,v){
  if(s.q>=s.end)return false;
  if(k==='pass'&&['absorb','share','pass'].includes(v)){upgrade(s).impact.pass=v;return true}
+ if(k==='response'&&['hold','food','access','both'].includes(v)){upgrade(s).consequences.response=v;return true}
  if(k==='rental'&&['none','farm','construction','industrial','balanced'].includes(v)){upgrade(s).impact.rental=v;return true}
  if(k==='reserve'&&[0,1].includes(v)){s.reserve=v;return true}
  if(k==='priority'&&['repair','build','balanced'].includes(v)){s.priority=v;return true}
@@ -208,6 +245,7 @@ function advance(s,quiet=false){
  if(s.q>=s.end)return false;upgrade(s);const r=forecast(s,quiet);
  r.impact=downstream(s,r);
  s.recovery=recoveryForecast(s,r.impact);
+ s.consequences=consequenceForecast(s,s.recovery);
  // Physical allocation stays intact. Only sponsored rental is a new actual
  // network cash outflow; customer premiums and deferred margins are displayed
  // as incidence, never added to the original operating ledger.
@@ -221,7 +259,7 @@ function advance(s,quiet=false){
  s.history.push({q:s.q,shipped:sum(r.shipped),missed:sum(r.missed),downtime:sum(r.backlog.flat()),cash:s.cash});s.q++;return true;
 }
 function compare(path,quiet=false){
- const s=fresh(path);while(s.q<s.end)advance(s,quiet);return {...s.totals,avgUnit:s.totals.spentBy.map((v,k)=>1e6*v/Math.max(1,s.totals.received[k])),cash:s.cash-12,investment:s.investment,impact:s.impact.totals,recovery:recoverySummary(s.recovery)};
+ const s=fresh(path);while(s.q<s.end)advance(s,quiet);return {...s.totals,avgUnit:s.totals.spentBy.map((v,k)=>1e6*v/Math.max(1,s.totals.received[k])),cash:s.cash-12,investment:s.investment,impact:s.impact.totals,recovery:recoverySummary(s.recovery),consequences:consequenceSummary(s.consequences)};
 }
-out.HydraulicCase={policies,sectors,stakeholders,upgrade,downstream,recoveryRules,recoveryForecast,recoverySummary,milestoneSlip,rentalLimit,rentalDays,products,events,sourceLabels,fresh,quote,invest,set,forecast,advance,compare};
+out.HydraulicCase={policies,sectors,stakeholders,upgrade,downstream,recoveryRules,recoveryForecast,recoverySummary,milestoneSlip,consequenceRules,consequenceForecast,consequenceSummary,rentalLimit,rentalDays,products,events,sourceLabels,fresh,quote,invest,set,forecast,advance,compare};
 })(typeof window!=='undefined'?window:globalThis);

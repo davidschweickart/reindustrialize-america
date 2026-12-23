@@ -1,4 +1,6 @@
 # Changelog
+## Release 10
+Sampled, unique downstream food-production and infrastructure-access windows, with finite food stock and temporary access responses, preserving task identity and save compatibility.
 ## Release 9
 Task-identity recovery queue: crop planting deadlines, catch-up, missed windows, critical/parallel construction activities and schedule buffer; old saves begin tracking only after upgrade.
 ## Release 8

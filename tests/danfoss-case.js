@@ -104,3 +104,43 @@ for(let path=0;path<3;path++)for(const route of ['none','farm','construction','b
 }
 const oldSave=C.fresh(2);for(let q=0;q<5;q++)C.advance(oldSave);delete oldSave.recovery;const oldData=JSON.stringify(oldSave);C.upgrade(oldSave);assert.equal(oldSave.recovery.start,5);assert.equal(oldSave.recovery.tasks.length,0);const migrated={...oldSave};delete migrated.recovery;assert.equal(JSON.stringify(migrated),oldData);
 console.log('Unique task persistence, planting windows, catch-up, missed acres, critical/parallel buffer, zero-shock outcome, cash/coverage conservation and legacy task migration passed.');
+
+// End-customer availability: unique settlement IDs, time lag, finite buffers,
+// late-vs-missed penalty, controlled no-shock outcome, and migration.
+const cs=C.fresh(0);
+const foodTask=(id,due,onTime,recovered,missed)=>({id,kind:'farm',name:id,closed:true,due,planned:100,onTime,recovered,missed});
+const accessTask=(id,due,slip)=>({id,kind:'construction',name:id,closed:true,due,slip});
+const fixtureRec={tasks:[foodTask('on-time',1,100,0,0),foodTask('recovered',1,80,20,0),foodTask('missed',1,80,0,20),accessTask('access',1,70)]};
+cs.q=1;const pre=C.consequenceForecast(cs,fixtureRec);assert.equal(pre.events.length,0);assert.equal(pre.last.pending,4);
+cs.q=2;const hold=C.consequenceForecast(cs,fixtureRec);assert.equal(hold.events.length,4);assert.equal(cs.consequences.events.length,0);
+assert.deepEqual(hold.events.filter(x=>x.kind==='food').map(x=>x.produced),[80,100,97]);
+assert.equal(hold.events.find(x=>x.id==='access').produced,0);
+assert.equal(C.consequenceSummary(hold).foodUnserved,23);assert.equal(C.consequenceSummary(hold).accessUnserved,60);
+C.set(cs,'response','both');const release=C.consequenceForecast(cs,fixtureRec);
+assert.equal(release.foodStock,12);assert.equal(release.detourStock,0);
+assert.equal(C.consequenceSummary(release).foodUnserved,0);assert.equal(C.consequenceSummary(release).accessUnserved,20);
+assert.deepEqual(C.consequenceForecast(cs,fixtureRec),release);assert.equal(cs.consequences.foodStock,35);
+cs.consequences=release;cs.q=3;const repeated=C.consequenceForecast(cs,fixtureRec);assert.equal(repeated.events.length,4);assert.equal(repeated.last.events.length,0);
+const mixed={tasks:[...fixtureRec.tasks,foodTask('new-gap',2,0,0,100),accessTask('new-access',2,50)]};
+const exhausted=C.consequenceForecast(cs,mixed);assert.equal(exhausted.foodStock,0);assert.equal(exhausted.events.length,6);assert.equal(exhausted.events.find(x=>x.id==='new-gap').bufferUsed,12);assert.equal(exhausted.events.find(x=>x.id==='new-access').bufferUsed,0);
+assert.equal(exhausted.events.find(x=>x.id==='new-gap').unserved,88);
+const priorSave=C.fresh(1);for(let q=0;q<6;q++)C.advance(priorSave);delete priorSave.consequences;const savedBefore=JSON.stringify(priorSave);
+C.upgrade(priorSave);assert.equal(priorSave.consequences.start,6);assert.equal(priorSave.consequences.events.length,0);
+const clone={...priorSave};delete clone.consequences;assert.equal(JSON.stringify(clone),savedBefore);
+const migrationForecast=C.consequenceForecast(priorSave,priorSave.recovery);assert.equal(migrationForecast.events.length,0);
+const stable=C.fresh(0);C.set(stable,'response','both');while(stable.q<stable.end)C.advance(stable,true);
+const noOutage=C.consequenceSummary(stable.consequences);
+assert.equal(noOutage.foodUnserved,0);assert.equal(noOutage.accessUnserved,0);assert.equal(noOutage.foodStock,35);assert.equal(noOutage.detourStock,40);
+for(let path=0;path<3;path++)for(const response of ['hold','food','access','both']){
+ const s=C.fresh(path);C.set(s,'response',response);
+ while(s.q<s.end){
+  const r=C.forecast(s),d=C.downstream(s,r),q=C.recoveryForecast(s,d),c=C.consequenceForecast(s,q),cash=s.cash;
+  assert(C.advance(s));assert.deepEqual(s.consequences,c);near(s.cash,cash+r.operations-d.rentalCost);
+  assert.equal(new Set(c.events.map(e=>e.id)).size,c.events.length);
+  assert(c.foodStock>=0&&c.foodStock<=35&&c.detourStock>=0&&c.detourStock<=40);
+  c.events.forEach(e=>{assert(e.produced>=0&&e.bufferUsed>=0&&e.unserved>=0);assert.equal(e.produced+e.bufferUsed,e.served);assert.equal(e.served+e.unserved,e.planned)});
+  const t=C.consequenceSummary(c);assert.equal(t.foodStock+t.foodReserveUsed,35);assert.equal(t.detourStock+t.detourUsed,40);assert.equal(t.foodProduced+t.foodReserveUsed+t.foodUnserved,t.foodDemand);assert.equal(t.openAccess+t.detourUsed+t.accessUnserved,t.plannedAccess);
+ }
+ console.log('Availability',path,response,JSON.stringify(C.consequenceSummary(s.consequences)));
+}
+console.log('Unique harvest and service windows, no-outage, late yield, finite reserve availability, no duplicate output/cash, and old-save consequence migration passed.');
