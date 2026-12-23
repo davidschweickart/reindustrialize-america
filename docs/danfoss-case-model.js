@@ -23,7 +23,77 @@ const stakeholders=[
 ];
 const rentalLimit=24,rentalDays=10;
 function newImpact(q){return {start:q,pass:'share',rental:'none',totals:stakeholders.map(()=>({exposure:0,covered:0,unserved:0,work:0,loss:0,rentalCost:0,buyerDelta:0,oemDelta:0,dealerDelta:0,oemDeferred:0,dealerDeferred:0})),history:[]}}
-function upgrade(s){if(!s.impact)s.impact=newImpact(s.q);return s}
+// Task-level consequences are a distinct, finite illustrative sample of the
+// stakeholder exposure ledger. They do not create a second economic loss.
+const recoveryRules={sampleExposureShare:.10,farmDays:150,acresPerDay:35,farmSpare:60,criticalDays:80,parallelDays:40,criticalBuffer:5,parallelFloat:30,constructionSpare:30};
+function newRecovery(q){return {version:1,start:q,tasks:[],last:null}}
+function upgrade(s){if(!s.impact)s.impact=newImpact(s.q);if(!s.recovery)s.recovery=newRecovery(s.q);return s}
+function milestoneSlip(lost,recovered,buffer){return Math.max(0,lost-recovered-buffer)}
+function recoverySummary(rec){
+ const f=rec.tasks.filter(x=>x.kind==='farm'),c=rec.tasks.filter(x=>x.kind==='construction');
+ const count=(xs,k)=>xs.reduce((n,x)=>n+x[k],0);
+ const acres=recoveryRules.acresPerDay;
+ return {plannedAcres:count(f,'planned')*acres,onTimeAcres:count(f,'onTime')*acres,recoveredAcres:count(f,'recovered')*acres,waitingAcres:count(f,'waiting')*acres,missedAcres:count(f,'missed')*acres,
+  projectCount:c.length,projectsPending:c.filter(x=>!x.closed).length,projectsLate:c.filter(x=>x.closed&&x.slip>0).length,
+  projectSlipDays:count(c,'slip'),maxSlip:c.reduce((max,x)=>Math.max(max,x.slip),0)};
+}
+// Forecast on a copy (repeated UI draws do not create extra tasks). Two distinct
+// farm cohorts open in spring and summer, each closes in the following quarter.
+// A construction opening milestone starts every other quarter. Rental days
+// are the SAME funded coverage from the sector ledger, spent once on the
+// sampled queue, earliest deadline first. No new network cash is charged.
+function recoveryForecast(s,d){
+ const prior=s.recovery||newRecovery(s.q),rec=JSON.parse(JSON.stringify(prior)),q=s.q,r=recoveryRules;
+ if(rec.last&&rec.last.q===q)return rec;
+ const season=d.season,year=2021+Math.floor((q+2)/4),farm=d.rows[0],construction=d.rows[1];
+ // The tracked blocks/projects represent one tenth of wider sector exposure;
+ // the player may concentrate their sector's funded rentals on these deadlines.
+ const farmExposure=Math.round(farm.exposure*r.sampleExposureShare),constructionExposure=Math.round(construction.exposure*r.sampleExposureShare);
+ const activity={q,newAcres:0,caughtUpAcres:0,missedAcres:0,newCritical:0,newParallel:0,recoveredCritical:0,recoveredParallel:0,bufferedDays:0,projectSlip:0,closedProjects:0,rentalUsed:[0,0],spareUsed:[0,0]};
+ let farmRent=farm.covered,farmSpare=Math.max(0,r.farmSpare-farmExposure);
+ // Consume each cohort's pending work at most once, and settle it only at
+ // its deadline. An unresolved machine does not recreate last quarter's acres.
+ for(const t of rec.tasks.filter(x=>x.kind==='farm'&&!x.closed&&x.open<q).sort((a,b)=>a.due-b.due)){
+   const rental=Math.min(t.waiting,farmRent);farmRent-=rental;activity.rentalUsed[0]+=rental;
+   const spare=Math.min(t.waiting-rental,farmSpare);farmSpare-=spare;activity.spareUsed[0]+=spare;
+   const done=rental+spare;t.waiting-=done;t.recovered+=done;activity.caughtUpAcres+=done*r.acresPerDay;
+   if(q>=t.due){t.missed=t.waiting;t.waiting=0;t.closed=true;activity.missedAcres+=t.missed*r.acresPerDay}
+ }
+ if((season===1||season===2)&&!rec.tasks.some(x=>x.id==='farm-'+q)){
+   const planned=r.farmDays,exposed=Math.min(planned,farmExposure),covered=Math.min(exposed,farmRent);
+   farmRent-=covered;activity.rentalUsed[0]+=covered;
+   const t={kind:'farm',id:'farm-'+q,name:year+' '+(season===1?'spring':'summer')+' planting block',open:q,due:q+1,planned,onTime:planned-exposed+covered,recovered:0,waiting:exposed-covered,missed:0,closed:false};
+   rec.tasks.push(t);activity.newAcres=planned*r.acresPerDay;
+ }
+ // One project with two concurrent branches. Allocate new exposure across
+ // branches without duplication; recover critical before parallel work.
+ let constructionRent=construction.covered,constructionSpare=Math.max(0,r.constructionSpare-constructionExposure);
+ for(const t of rec.tasks.filter(x=>x.kind==='construction'&&!x.closed&&x.open<q)){
+   for(const [k,field] of [['critical','recoveredCritical'],['parallel','recoveredParallel']]){
+      const b=t[k],remaining=b.lost-b.recovered;
+      const rental=Math.min(remaining,constructionRent);constructionRent-=rental;activity.rentalUsed[1]+=rental;
+      const spare=Math.min(remaining-rental,constructionSpare);constructionSpare-=spare;activity.spareUsed[1]+=spare;
+      b.recovered+=rental+spare;activity[field]+=rental+spare;
+   }
+   if(q>=t.due){
+      for(const k of ['critical','parallel']){const b=t[k];b.buffered=Math.min(b.buffer,b.lost-b.recovered);b.slip=milestoneSlip(b.lost,b.recovered,b.buffer)}
+      // Concurrent branches can finish together. Use the longer overrun,
+      // never add two concurrent delays to the project's milestone.
+      t.slip=Math.max(t.critical.slip,t.parallel.slip);t.closed=true;
+      activity.bufferedDays+=t.critical.buffered+t.parallel.buffered;activity.projectSlip+=t.slip;activity.closedProjects++;
+   }
+ }
+ if(q%2===0&&!rec.tasks.some(x=>x.id==='construction-'+q)){
+   const lost=allocate(constructionExposure,[r.criticalDays,r.parallelDays]);
+   const branches=[{planned:r.criticalDays,buffer:r.criticalBuffer},{planned:r.parallelDays,buffer:r.parallelFloat}].map((b,i)=>{
+      const rental=Math.min(lost[i],constructionRent);constructionRent-=rental;activity.rentalUsed[1]+=rental;
+      return {...b,lost:lost[i],rentalAtStart:rental,recovered:rental,buffered:0,slip:0};
+   });
+   rec.tasks.push({kind:'construction',id:'construction-'+q,name:'Opening milestone '+(Math.floor(q/2)+1),open:q,due:q+1,critical:branches[0],parallel:branches[1],slip:0,closed:false});
+   activity.newCritical=lost[0];activity.newParallel=lost[1];
+ }
+ rec.last=activity;return rec;
+}
 const products=['Orbital motors','Steering units'],sum=a=>a.reduce((x,y)=>x+y,0),clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
 const sourceLabels=['Incumbent group A · modeled','Independent group B · modeled','Other qualified suppliers · pooled'];
 const events=[
@@ -43,7 +113,7 @@ const events=[
 function fresh(path){
  if(!policies[path])throw Error('Invalid path');
  return {version:1,path,q:0,end:12,cash:12,stock:[180,135],repair:sectors.map(()=>[0,0]),reserve:0,priority:'balanced',qualifyDue:null,supported:false,investment:0,
-   totals:{shipped:0,missed:0,repaired:0,downtime:0,partsSpend:0,operations:0,received:[0,0],spentBy:[0,0],missedBy:[0,0,0],downBy:[0,0,0]},history:[],last:null,impact:newImpact(0)};
+   totals:{shipped:0,missed:0,repaired:0,downtime:0,partsSpend:0,operations:0,received:[0,0],spentBy:[0,0],missedBy:[0,0,0],downBy:[0,0,0]},history:[],last:null,impact:newImpact(0),recovery:newRecovery(0)};
 }
 function quote(s,k){
  const cost=k==='qualify'?3.0:k==='support'?1.8:0;
@@ -137,6 +207,7 @@ function downstream(s,r){
 function advance(s,quiet=false){
  if(s.q>=s.end)return false;upgrade(s);const r=forecast(s,quiet);
  r.impact=downstream(s,r);
+ s.recovery=recoveryForecast(s,r.impact);
  // Physical allocation stays intact. Only sponsored rental is a new actual
  // network cash outflow; customer premiums and deferred margins are displayed
  // as incidence, never added to the original operating ledger.
@@ -150,7 +221,7 @@ function advance(s,quiet=false){
  s.history.push({q:s.q,shipped:sum(r.shipped),missed:sum(r.missed),downtime:sum(r.backlog.flat()),cash:s.cash});s.q++;return true;
 }
 function compare(path,quiet=false){
- const s=fresh(path);while(s.q<s.end)advance(s,quiet);return {...s.totals,avgUnit:s.totals.spentBy.map((v,k)=>1e6*v/Math.max(1,s.totals.received[k])),cash:s.cash-12,investment:s.investment,impact:s.impact.totals};
+ const s=fresh(path);while(s.q<s.end)advance(s,quiet);return {...s.totals,avgUnit:s.totals.spentBy.map((v,k)=>1e6*v/Math.max(1,s.totals.received[k])),cash:s.cash-12,investment:s.investment,impact:s.impact.totals,recovery:recoverySummary(s.recovery)};
 }
-out.HydraulicCase={policies,sectors,stakeholders,upgrade,downstream,rentalLimit,rentalDays,products,events,sourceLabels,fresh,quote,invest,set,forecast,advance,compare};
+out.HydraulicCase={policies,sectors,stakeholders,upgrade,downstream,recoveryRules,recoveryForecast,recoverySummary,milestoneSlip,rentalLimit,rentalDays,products,events,sourceLabels,fresh,quote,invest,set,forecast,advance,compare};
 })(typeof window!=='undefined'?window:globalThis);

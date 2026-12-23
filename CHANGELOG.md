@@ -1,4 +1,6 @@
 # Changelog
+## Release 9
+Task-identity recovery queue: crop planting deadlines, catch-up, missed windows, critical/parallel construction activities and schedule buffer; old saves begin tracking only after upgrade.
 ## Release 8
 Stakeholder economics in the historical case: OEMs, dealers, farmers, construction and field-service operators; seasonal workload, cost incidence, and limited substitute rentals. Legacy saves preserve earlier quarters.
 ## Release 7

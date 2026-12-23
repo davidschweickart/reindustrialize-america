@@ -56,3 +56,51 @@ assert.deepEqual(st.last.shipped,raw.shipped);assert.deepEqual(st.last.backlog,r
 planned.rows.forEach((row,i)=>Object.keys(row).forEach(k=>near(st.impact.totals[i][k],before[i][k]+row[k])));
 assert(C.advance(legacy));assert.equal(legacy.impact.history.length,1);assert.equal(legacy.impact.start,5);
 console.log('Stakeholder allocation, price-transfer conservation, rental cash, unchanged physical flow, and legacy save migration passed.');
+
+// Unique work identities, capped recovery, and finite milestone slack.
+// The fixture arguments are sampled exposure days, which are 10% of sector exposure.
+const empty=(season,fe=0,fc=0,ce=0,cc=0)=>({season,rows:[{exposure:fe*10,covered:fc},{exposure:ce*10,covered:cc},{exposure:0,covered:0}]});
+const fixture=C.fresh(0);fixture.q=3;fixture.recovery=undefined;C.upgrade(fixture);
+const open=C.recoveryForecast(fixture,empty(1,80,10));
+const block=open.tasks.find(t=>t.id==='farm-3');
+assert.equal(block.waiting,70);assert.equal(block.onTime,80);
+assert.equal(fixture.recovery.tasks.length,0);assert.deepEqual(C.recoveryForecast(fixture,empty(1,80,10)),open);
+fixture.recovery=open;fixture.q=4;
+const closed=C.recoveryForecast(fixture,empty(2,10,10,0,0)),settled=closed.tasks.find(t=>t.id==='farm-3');
+assert.equal(settled.waiting,0);assert.equal(settled.recovered,60);assert.equal(settled.missed,10);assert(settled.closed);
+assert.equal(closed.last.caughtUpAcres,2100);assert.equal(closed.last.missedAcres,350);
+assert.equal(closed.tasks.filter(t=>t.id==='farm-3').length,1);assert.equal(closed.tasks.filter(t=>t.kind==='farm').length,2);
+assert(closed.last.rentalUsed[0]<=10);assert.deepEqual(C.recoveryForecast({...fixture,recovery:closed},empty(2,10,10)),closed);
+fixture.recovery=closed;fixture.q=5;
+const later=C.recoveryForecast(fixture,empty(3,80,0));
+assert.equal(later.tasks.find(t=>t.id==='farm-3').missed,10);assert.equal(later.tasks.filter(t=>t.id==='farm-3').length,1);
+assert.equal(later.last.missedAcres,350); // only the distinct summer block misses; the prior 350 never repeats.
+assert.equal(C.recoverySummary(later).missedAcres,700);
+const shorter=C.recoveryForecast({...fixture,q:3,recovery:undefined},empty(1,70,10));
+const catchup=C.recoveryForecast({...fixture,q:4,recovery:shorter},empty(2)).tasks.find(t=>t.id==='farm-3');
+assert.equal(catchup.recovered,60);assert.equal(catchup.missed,0);
+assert.equal(C.milestoneSlip(10,2,5),3);assert.equal(C.milestoneSlip(10,2,30),0);
+const m=C.fresh(0);m.q=4;m.recovery=undefined;C.upgrade(m);
+const project=C.recoveryForecast(m,empty(2,0,0,15,0));const pr=project.tasks.find(t=>t.kind==='construction');
+assert.equal(pr.critical.lost,10);assert.equal(pr.parallel.lost,5);
+m.recovery=project;m.q=5;
+const finished=C.recoveryForecast(m,empty(3,0,0,30,2)),end=finished.tasks.find(t=>t.kind==='construction');
+assert.equal(end.critical.recovered,2);assert.equal(end.critical.buffered,5);assert.equal(end.critical.slip,3);assert.equal(end.parallel.slip,0);assert.equal(end.slip,3);
+assert.equal(finished.last.projectSlip,3);assert.equal(finished.last.rentalUsed[1],2);
+const noShock=C.fresh(0);for(let q=0;q<12;q++){noShock.q=q;noShock.recovery=C.recoveryForecast(noShock,empty((q+2)%4));}
+const ns=C.recoverySummary(noShock.recovery);assert.equal(ns.missedAcres,0);assert.equal(ns.projectsLate,0);assert.equal(ns.projectSlipDays,0);
+for(let path=0;path<3;path++)for(const route of ['none','farm','construction','balanced']){
+ const s=C.fresh(path);C.set(s,'rental',route);
+ while(s.q<s.end){const f=C.forecast(s),i=C.downstream(s,f),rc=C.recoveryForecast(s,i),a=rc.last;
+  assert(a.rentalUsed[0]<=i.rows[0].covered);assert(a.rentalUsed[1]<=i.rows[1].covered);
+  assert.equal(new Set(rc.tasks.map(t=>t.id)).size,rc.tasks.length);
+  rc.tasks.filter(t=>t.kind==='farm').forEach(t=>assert.equal(t.planned,t.onTime+t.recovered+t.waiting+t.missed));
+  rc.tasks.filter(t=>t.kind==='construction').forEach(t=>{for(const b of [t.critical,t.parallel])assert(b.recovered<=b.lost);if(t.closed){assert.equal(t.slip,Math.max(t.critical.slip,t.parallel.slip));for(const b of [t.critical,t.parallel])assert.equal(b.lost,b.recovered+b.buffered+b.slip)}});
+  const cash=s.cash;assert(C.advance(s));near(s.cash,cash+f.operations-i.rentalCost);assert.deepEqual(s.recovery,rc);
+ }
+ const x=C.recoverySummary(s.recovery);
+ assert.equal(x.plannedAcres,x.onTimeAcres+x.recoveredAcres+x.waitingAcres+x.missedAcres);
+ console.log('Recovery',path,route,JSON.stringify(x));
+}
+const oldSave=C.fresh(2);for(let q=0;q<5;q++)C.advance(oldSave);delete oldSave.recovery;const oldData=JSON.stringify(oldSave);C.upgrade(oldSave);assert.equal(oldSave.recovery.start,5);assert.equal(oldSave.recovery.tasks.length,0);const migrated={...oldSave};delete migrated.recovery;assert.equal(JSON.stringify(migrated),oldData);
+console.log('Unique task persistence, planting windows, catch-up, missed acres, critical/parallel buffer, zero-shock outcome, cash/coverage conservation and legacy task migration passed.');

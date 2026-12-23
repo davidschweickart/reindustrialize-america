@@ -6,3 +6,5 @@
 
 .impact{border:1px solid #60849b;border-radius:8px;padding:clamp(10px,2vw,18px);margin:22px 0;background:#0e2033}.impact .grid{margin:12px 0}.chain{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:12px 0;color:var(--accent)}.chain span{border:1px solid var(--line);background:#20384c;padding:6px 10px;border-radius:5px;font-weight:700;font-size:13px}.chain i{font-style:normal}.impact .metric span{font-size:14px}.impact .metric b{white-space:normal;overflow-wrap:anywhere}.impact .tablewrap table{min-width:660px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.impact .grid.three{grid-template-columns:1fr}.chain{gap:4px}.chain span{padding:5px 7px}}
+
+.recovery .card h4{font-size:15px;color:var(--accent);margin:12px 0 4px}.recovery .stats{margin:14px 0}.recovery .card{min-width:0}.recovery .stat strong{font-size:clamp(18px,2.4vw,25px)}
