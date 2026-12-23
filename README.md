@@ -12,9 +12,11 @@ python -m http.server 8000 --directory docs
 
 Visit http://localhost:8000. No server-side code, login, external API keys, or dependencies are required. Each campaign's progress is stored locally in the player's browser.
 
-## Release 7: Danfoss–Eaton historical case lab
+## Release 8: Downstream stakeholder impact
 
 [Play the historical case](https://davidschweickart.github.io/reindustrialize-america/danfoss-case.html). It separates the documented 2021 transaction and consent judgment from three interactive counterfactual policy scenarios: blocking the acquisition, allowing it without a remedy, and a divestiture with hypothetical implementation. The two-component supply chain models orbital motors and hydraulic steering units, qualification, inventory, repair priority and sector-level downtime. It uses only public primary-source history. Game results are not estimates of actual company conduct, downstream losses or damages.
+
+Release 8 adds OEM deferred deliveries and contribution, dealer repair backlog, farmers’ seasonal fieldwork, contractor crew-days and service jobs, plus interactive cost pass-through and finite rental sponsorship. USDA and FHWA references explain the operational mechanisms; every outcome is explicitly illustrative. Existing saves remain compatible.
 
 ## World Industry features
 

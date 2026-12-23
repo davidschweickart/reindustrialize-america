@@ -33,3 +33,26 @@ assert(quiet[1].cash>quiet[0].cash&&stress[1].missed>stress[0].missed&&stress[2]
 const a=C.fresh(2),b=C.fresh(2);C.invest(b,'support');assert(C.forecast(b).capacities[0][1]>C.forecast(a).capacities[0][1]);
 const x=C.fresh(1);C.set(x,'priority','build');while(x.q<5)C.advance(x);const f=C.forecast(x);C.set(x,'priority','repair');const r=C.forecast(x);assert(sum(r.backlog.flat())<sum(f.backlog.flat())&&sum(r.shipped)<=sum(f.shipped));
 console.log('All 18 case playthroughs, dual component balance, recovery, investment, strategy comparison and separate save state passed.');
+// Stakeholder ledger: cash, allocation, incidence, and legacy save migration.
+const st=C.fresh(1);while(st.q<5)C.advance(st);const raw=C.forecast(st),baseImpact=C.downstream(st,raw);
+assert(baseImpact.rows.some(x=>x.exposure>0));
+const legacy=JSON.parse(JSON.stringify(st));delete legacy.impact;delete legacy.last.impact;
+const oldHistory=JSON.stringify(legacy.history), oldCash=legacy.cash;C.upgrade(legacy);assert.equal(legacy.impact.start,5);assert.equal(legacy.cash,oldCash);assert.equal(JSON.stringify(legacy.history),oldHistory);
+assert(C.set(st,'rental','farm'));const farm=C.downstream(st,raw);
+assert(farm.covered<=C.rentalLimit*C.rentalDays&&farm.rows[1].covered===0&&farm.rows[2].covered===0);
+assert(farm.rows[0].unserved<=baseImpact.rows[0].unserved);
+assert(C.set(st,'rental','balanced'));const shared=C.downstream(st,raw);
+assert(shared.covered<=C.rentalLimit*C.rentalDays);
+for(let i=0;i<3;i++){const x=shared.rows[i];assert.equal(x.exposure,x.covered+x.unserved);assert(x.loss>=0&&x.rentalCost>=0);}
+let incidence=[];for(const p of ['absorb','share','pass']){C.set(st,'pass',p);const d=C.downstream(st,raw);
+ incidence.push(sum(d.rows.map(x=>x.buyerDelta+x.oemDelta+x.dealerDelta)));
+ if(p==='absorb')assert(d.rows.every(x=>x.buyerDelta===0));
+ if(p==='pass')assert(d.rows.every(x=>x.oemDelta===0&&x.dealerDelta===0));
+}
+near(incidence[0],incidence[1]);near(incidence[1],incidence[2]);
+const cash=st.cash, before=st.impact.totals.map(x=>({...x})), planned=C.downstream(st,raw);
+assert(C.advance(st));near(st.cash,cash+raw.operations-planned.rentalCost);
+assert.deepEqual(st.last.shipped,raw.shipped);assert.deepEqual(st.last.backlog,raw.backlog);
+planned.rows.forEach((row,i)=>Object.keys(row).forEach(k=>near(st.impact.totals[i][k],before[i][k]+row[k])));
+assert(C.advance(legacy));assert.equal(legacy.impact.history.length,1);assert.equal(legacy.impact.start,5);
+console.log('Stakeholder allocation, price-transfer conservation, rental cash, unchanged physical flow, and legacy save migration passed.');

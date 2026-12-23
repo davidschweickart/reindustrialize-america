@@ -14,6 +14,16 @@ const sectors=[
  {name:'Construction',orders:180,repair:[50,38],bom:[2,1],loss:3.0},
  {name:'Industrial / field service',orders:120,repair:[30,22],bom:[1,1],loss:1.5}
 ];
+// Representative operator network: all coefficients are fictional gameplay
+// assumptions; exposure days represent workload, not measured equipment downtime.
+const stakeholders=[
+ {name:'Farmers',activity:'Fieldwork acres delayed',perDay:35,dayValue:550,rental:320,margin:900,season:[.65,1.5,1.4,1.15]},
+ {name:'Construction contractors',activity:'Crew-days disrupted',perDay:1,dayValue:1100,rental:620,margin:1200,season:[.8,1.25,1.3,1]},
+ {name:'Industrial / field service operators',activity:'Service jobs delayed',perDay:2,dayValue:650,rental:420,margin:750,season:[1,1,1,1]}
+];
+const rentalLimit=24,rentalDays=10;
+function newImpact(q){return {start:q,pass:'share',rental:'none',totals:stakeholders.map(()=>({exposure:0,covered:0,unserved:0,work:0,loss:0,rentalCost:0,buyerDelta:0,oemDelta:0,dealerDelta:0,oemDeferred:0,dealerDeferred:0})),history:[]}}
+function upgrade(s){if(!s.impact)s.impact=newImpact(s.q);return s}
 const products=['Orbital motors','Steering units'],sum=a=>a.reduce((x,y)=>x+y,0),clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
 const sourceLabels=['Incumbent group A · modeled','Independent group B · modeled','Other qualified suppliers · pooled'];
 const events=[
@@ -33,7 +43,7 @@ const events=[
 function fresh(path){
  if(!policies[path])throw Error('Invalid path');
  return {version:1,path,q:0,end:12,cash:12,stock:[180,135],repair:sectors.map(()=>[0,0]),reserve:0,priority:'balanced',qualifyDue:null,supported:false,investment:0,
-   totals:{shipped:0,missed:0,repaired:0,downtime:0,partsSpend:0,operations:0,received:[0,0],spentBy:[0,0],missedBy:[0,0,0],downBy:[0,0,0]},history:[],last:null};
+   totals:{shipped:0,missed:0,repaired:0,downtime:0,partsSpend:0,operations:0,received:[0,0],spentBy:[0,0],missedBy:[0,0,0],downBy:[0,0,0]},history:[],last:null,impact:newImpact(0)};
 }
 function quote(s,k){
  const cost=k==='qualify'?3.0:k==='support'?1.8:0;
@@ -53,6 +63,8 @@ function invest(s,k){
 }
 function set(s,k,v){
  if(s.q>=s.end)return false;
+ if(k==='pass'&&['absorb','share','pass'].includes(v)){upgrade(s).impact.pass=v;return true}
+ if(k==='rental'&&['none','farm','construction','industrial','balanced'].includes(v)){upgrade(s).impact.rental=v;return true}
  if(k==='reserve'&&[0,1].includes(v)){s.reserve=v;return true}
  if(k==='priority'&&['repair','build','balanced'].includes(v)){s.priority=v;return true}
  return false;
@@ -99,8 +111,38 @@ function forecast(s,quiet=false){
  const carrying=sum(inventory)*.00008,operations=contribution-partsSpend-runningLoss-carrying;
  return {q,event,orders,arrivals,repairs,base,wanted,capacities,receipts,available,inventory,shipped,fixed,backlog,missed,unit,partsSpend,contribution,runningLoss,carrying,operations};
 }
+// Pass-through distributes only the price variance on used components, not
+// a second purchase. Deferred contribution is an opportunity proxy, not cash.
+function downstream(s,r){
+ const cfg=s.impact||newImpact(s.q),quarter=(r.q+2)%4,pass={absorb:0,share:.5,pass:1}[cfg.pass],routes=['farm','construction','industrial'];
+ const needs=stakeholders.map((x,i)=>Math.round((sum(r.backlog[i])*30+r.missed[i]*6)*x.season[quarter]));
+ // Finite dealer/contract rental availability expressed in machine-days.
+ const capacities=needs.map((n,i)=>cfg.rental==='balanced'||cfg.rental===routes[i]?n:0);
+ let pool=cfg.rental==='none'?0:rentalLimit*rentalDays;
+ // Network sponsorship cannot exceed current positive cash. Allocate up to
+ // the most expensive day's rate, then spend only actual sector rental rates.
+ pool=Math.min(pool,Math.floor(Math.max(0,s.cash)*1e6/Math.max(...stakeholders.map(x=>x.rental))));
+ const coverage=allocate(pool,capacities);
+ const rows=stakeholders.map((x,i)=>{
+   const fixed=r.fixed[i],used=sectors[i].bom.map((n,k)=>r.shipped[i]*n+fixed[k]);
+   const variance=sum(used.map((n,k)=>n*(r.unit[k]-[1200,800][k])))/1e6;
+   const repairVariance=sum(fixed.map((n,k)=>n*(r.unit[k]-[1200,800][k])))/1e6;
+   const buyerDelta=variance*pass,oemDelta=(variance-repairVariance)*(1-pass),dealerDelta=repairVariance*(1-pass);
+   const unserved=needs[i]-coverage[i];
+   return {exposure:needs[i],covered:coverage[i],unserved,work:unserved*x.perDay,loss:unserved*x.dayValue/1e6,rentalCost:coverage[i]*x.rental/1e6,
+     buyerDelta,oemDelta,dealerDelta,oemDeferred:r.missed[i]*.009,dealerDeferred:sum(r.backlog[i])*x.margin/1e6};
+ });
+ return {rows,season:quarter,rentalCost:sum(rows.map(x=>x.rentalCost)),covered:sum(coverage)};
+}
 function advance(s,quiet=false){
- if(s.q>=s.end)return false;const r=forecast(s,quiet);
+ if(s.q>=s.end)return false;upgrade(s);const r=forecast(s,quiet);
+ r.impact=downstream(s,r);
+ // Physical allocation stays intact. Only sponsored rental is a new actual
+ // network cash outflow; customer premiums and deferred margins are displayed
+ // as incidence, never added to the original operating ledger.
+ r.operations-=r.impact.rentalCost;
+ s.impact.history.push({q:s.q,rows:r.impact.rows});
+ r.impact.rows.forEach((row,i)=>Object.keys(row).forEach(k=>s.impact.totals[i][k]+=row[k]));
  s.stock=r.inventory;s.repair=r.backlog;s.cash+=r.operations;s.last=r;
  s.totals.shipped+=sum(r.shipped);s.totals.missed+=sum(r.missed);s.totals.repaired+=sum(r.fixed.flat());
  s.totals.downtime+=sum(r.backlog.flat());s.totals.partsSpend+=r.partsSpend;s.totals.operations+=r.operations;
@@ -108,7 +150,7 @@ function advance(s,quiet=false){
  s.history.push({q:s.q,shipped:sum(r.shipped),missed:sum(r.missed),downtime:sum(r.backlog.flat()),cash:s.cash});s.q++;return true;
 }
 function compare(path,quiet=false){
- const s=fresh(path);while(s.q<s.end)advance(s,quiet);return {...s.totals,avgUnit:s.totals.spentBy.map((v,k)=>1e6*v/Math.max(1,s.totals.received[k])),cash:s.cash-12,investment:s.investment};
+ const s=fresh(path);while(s.q<s.end)advance(s,quiet);return {...s.totals,avgUnit:s.totals.spentBy.map((v,k)=>1e6*v/Math.max(1,s.totals.received[k])),cash:s.cash-12,investment:s.investment,impact:s.impact.totals};
 }
-out.HydraulicCase={policies,sectors,products,events,sourceLabels,fresh,quote,invest,set,forecast,advance,compare};
+out.HydraulicCase={policies,sectors,stakeholders,upgrade,downstream,rentalLimit,rentalDays,products,events,sourceLabels,fresh,quote,invest,set,forecast,advance,compare};
 })(typeof window!=='undefined'?window:globalThis);

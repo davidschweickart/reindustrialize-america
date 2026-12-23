@@ -1,4 +1,6 @@
 # Changelog
+## Release 8
+Stakeholder economics in the historical case: OEMs, dealers, farmers, construction and field-service operators; seasonal workload, cost incidence, and limited substitute rentals. Legacy saves preserve earlier quarters.
 ## Release 7
 Separate Danfoss–Eaton historical case lab, sourced ownership and pre-remedy concentration context, three fictionalized policy paths, two-component downstream allocation, and independent saves. Results are simulated, not actual losses or damages.
 ## Release 6
